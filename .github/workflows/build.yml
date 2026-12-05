@@ -1,1 +1,64 @@
 
+name: Build iOS IPA
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Check build environment
+        run: |
+          xcodebuild -version
+          swift --version
+          xcrun --sdk iphoneos --show-sdk-path
+          plutil -lint Info.plist
+
+      - name: Compile iOS application
+        run: |
+          set -euo pipefail
+
+          APP="Payload/PrivacyCleaner.app"
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+
+          mkdir -p "$APP"
+
+          xcrun --sdk iphoneos swiftc \
+            -swift-version 5 \
+            -parse-as-library \
+            -target arm64-apple-ios17.0 \
+            -sdk "$SDK" \
+            -O \
+            PrivacyCleaner.swift \
+            -o "$APP/PrivacyCleaner"
+
+          cp Info.plist "$APP/Info.plist"
+
+          chmod +x "$APP/PrivacyCleaner"
+
+          plutil -lint "$APP/Info.plist"
+
+          file "$APP/PrivacyCleaner"
+
+      - name: Package unsigned IPA
+        run: |
+          zip -qry PrivacyCleaner.ipa Payload
+          shasum -a 256 PrivacyCleaner.ipa
+          ls -lh PrivacyCleaner.ipa
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: PrivacyCleaner-iOS
+          path: PrivacyCleaner.ipa
+          retention-days: 7
+          if-no-files-found: error
